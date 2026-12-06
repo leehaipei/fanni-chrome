@@ -15,15 +15,82 @@ jobs:
   build:
     name: Build extension
     runs-on: ubuntu-latest
+    outputs:
+      release_required: ${{ steps.version.outputs.release_required }}
+      release_version: ${{ steps.version.outputs.release_version }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Validate release version
+        id: version
+        env:
+          VERSION_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { execFileSync } from "node:child_process";
+
+          const manifestPath = "public/manifest.json";
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+          const parseVersion = (version) => {
+            const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
+            if (!match || match.slice(1).some((part) => Number(part) > 65535)) {
+              throw new Error(`Invalid Chrome extension version "${version}". Use three numeric parts, each from 0 to 65535.`);
+            }
+            return match.slice(1).map(Number);
+          };
+          const compareVersions = (left, right) => {
+            for (let index = 0; index < left.length; index += 1) {
+              if (left[index] !== right[index]) return left[index] - right[index];
+            }
+            return 0;
+          };
+
+          const version = manifest.version;
+          const parsedVersion = parseVersion(version);
+          const baseSha = process.env.VERSION_BASE_SHA;
+          if (!baseSha || /^0+$/.test(baseSha)) {
+            throw new Error("Unable to determine the base commit for version validation.");
+          }
+          const baseManifest = JSON.parse(
+            execFileSync("git", ["show", `${baseSha}:${manifestPath}`], { encoding: "utf8" })
+          );
+          const releaseRequired = version !== baseManifest.version;
+
+          if (releaseRequired) {
+            const tags = execFileSync("git", ["tag", "--list"], { encoding: "utf8" })
+              .split(/\r?\n/)
+              .map((tag) => /^v(\d+\.\d+\.\d+)$/.exec(tag))
+              .filter(Boolean)
+              .map((match) => parseVersion(match[1]));
+            const latestVersion = tags.reduce(
+              (latest, tag) => (!latest || compareVersions(tag, latest) > 0 ? tag : latest),
+              null
+            );
+            if (latestVersion && compareVersions(parsedVersion, latestVersion) <= 0) {
+              throw new Error(`Version ${version} must be higher than the latest release.`);
+            }
+          }
+
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `release_required=${releaseRequired}\nrelease_version=${version}\n`
+          );
+          console.log(
+            releaseRequired
+              ? `Version ${version} will be released after merging to main.`
+              : `Version unchanged (${version}); this build will not publish a release.`
+          );
+          NODE
 
       - name: Install dependencies
         run: npm ci
@@ -33,7 +100,7 @@ jobs:
 
   release:
     name: Publish release
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.outputs.release_required == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -41,6 +108,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -48,24 +117,12 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Set release version
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from "node:fs";
-
-          const manifestPath = "public/manifest.json";
-          const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-          const [major, minor] = manifest.version.split(".");
-          const version = `${major}.${minor}.${process.env.GITHUB_RUN_NUMBER}`;
-          manifest.version = version;
-          fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-          fs.appendFileSync(process.env.GITHUB_ENV, `RELEASE_VERSION=${version}\n`);
-          NODE
-
       - name: Install dependencies
         run: npm ci
 
       - name: Build release package
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.release_version }}
         run: |
           npm run build
           zip -r "fan-ni-v${RELEASE_VERSION}.zip" dist
@@ -73,15 +130,12 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.build.outputs.release_version }}
         run: |
           tag="v${RELEASE_VERSION}"
           archive="fan-ni-${tag}.zip"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$tag" "$archive" --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$tag" "$archive" \
-              --title "Fan Ni ${tag}" \
-              --generate-notes \
-              --target "$GITHUB_SHA" \
-              --repo "$GITHUB_REPOSITORY"
-          fi
+          gh release create "$tag" "$archive" \
+            --title "Fan Ni ${tag}" \
+            --generate-notes \
+            --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY"

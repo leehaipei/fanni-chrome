@@ -1,6 +1,6 @@
 import { Button, Card, Input, Label, ListBox, ScrollShadow, Select, Spinner, Switch, TextArea, Toast, toast } from "@heroui/react";
-import { ExternalLink, ShieldCheck, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Copy, ExternalLink, Pin, PinOff, ShieldCheck, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 type TokenUsage = {
   prompt_tokens?: number;
@@ -9,7 +9,10 @@ type TokenUsage = {
 };
 
 type DeepSeekResponse = {
-  choices?: Array<{ message?: { content?: string | null } }>;
+  choices?: Array<{
+    delta?: { content?: string | null };
+    finish_reason?: string | null;
+  }>;
   model?: string;
   usage?: TokenUsage | null;
   error?: { message?: string };
@@ -131,6 +134,7 @@ async function translateWithDeepSeek(
   model: string,
   translationPrompt: string,
   signal: AbortSignal,
+  onText: (chunk: string) => void,
 ): Promise<TranslationResult> {
   const endpoint = isChromeExtension()
     ? "https://api.deepseek.com/chat/completions"
@@ -144,6 +148,8 @@ async function translateWithDeepSeek(
     signal,
     body: JSON.stringify({
       model,
+      stream: true,
+      stream_options: { include_usage: true },
       messages: [
         { role: "system", content: translationPrompt },
         { role: "user", content: text },
@@ -151,19 +157,74 @@ async function translateWithDeepSeek(
     }),
   });
 
-  const payload = (await response.json()) as DeepSeekResponse;
   if (!response.ok) {
+    const payload = (await response.json()) as DeepSeekResponse;
     throw new Error(payload.error?.message || `请求失败（HTTP ${response.status}）`);
   }
-  if (payload.error?.message) {
-    throw new Error(payload.error.message);
+  if (!response.body) {
+    throw new Error("DeepSeek 未返回可读取的流式响应。");
   }
 
-  const translatedText = payload.choices?.[0]?.message?.content;
-  if (!translatedText?.trim()) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let translatedText = "";
+  let responseModel = model;
+  let usage: TokenUsage | null = null;
+  let isDone = false;
+
+  function processDataLine(line: string): void {
+    const data = line.slice(5).trimStart();
+    if (!data || data === "[DONE]") {
+      if (data === "[DONE]") isDone = true;
+      return;
+    }
+
+    const payload = JSON.parse(data) as DeepSeekResponse;
+    if (payload.error?.message) {
+      throw new Error(payload.error.message);
+    }
+    if (payload.model) responseModel = payload.model;
+    if (payload.usage) usage = payload.usage;
+
+    const chunk = payload.choices?.[0]?.delta?.content;
+    if (chunk) {
+      translatedText += chunk;
+      onText(chunk);
+    }
+  }
+
+  function processLines(final = false): void {
+    let newlineIndex = buffer.indexOf("\n");
+    while (newlineIndex !== -1) {
+      const line = buffer.slice(0, newlineIndex).replace(/\r$/, "");
+      buffer = buffer.slice(newlineIndex + 1);
+      if (line.startsWith("data:")) processDataLine(line);
+      newlineIndex = buffer.indexOf("\n");
+    }
+    if (final && buffer.startsWith("data:")) {
+      processDataLine(buffer.replace(/\r$/, ""));
+    }
+    if (final) buffer = "";
+  }
+
+  try {
+    while (!isDone) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      processLines();
+    }
+    buffer += decoder.decode();
+    processLines(true);
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (!translatedText.trim()) {
     throw new Error("DeepSeek 未返回翻译内容，请稍后重试。");
   }
-  return { text: translatedText, model: payload.model || model, usage: payload.usage ?? null };
+  return { text: translatedText, model: responseModel, usage };
 }
 
 function App() {
@@ -414,13 +475,24 @@ function SettingsPage() {
 function TranslationPopup({ selectedText }: { selectedText: string }) {
   const [translation, setTranslation] = useState("");
   const [error, setError] = useState("");
-  const [isTranslating, setIsTranslating] = useState(true);
+  const [isWaitingForFirstChunk, setIsWaitingForFirstChunk] = useState(true);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [isPinned, setIsPinned] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<"idle" | "success" | "error">("idle");
+  const copyFeedbackTimer = useRef<number | null>(null);
   const [showTokenUsage, setShowTokenUsage] = useState(true);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage | null>(null);
   const [usedModel, setUsedModel] = useState("");
   useEffect(() => {
     let active = true;
     const abortController = new AbortController();
+    setTranslation("");
+    setError("");
+    setIsWaitingForFirstChunk(true);
+    setIsStreaming(false);
+    setUsedModel("");
+    setTokenUsage(null);
 
     async function translateSelection() {
       try {
@@ -437,9 +509,15 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
           settings.model,
           prompt,
           abortController.signal,
+          (chunk) => {
+            if (active) {
+              setIsWaitingForFirstChunk(false);
+              setIsStreaming(true);
+              setTranslation((current) => current + chunk);
+            }
+          },
         );
         if (active) {
-          setTranslation(result.text);
           setUsedModel(result.model);
           setTokenUsage(result.usage);
         }
@@ -448,7 +526,10 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
           setError(reason instanceof Error ? reason.message : "翻译失败，请稍后重试。");
         }
       } finally {
-        if (active) setIsTranslating(false);
+        if (active) {
+          setIsWaitingForFirstChunk(false);
+          setIsStreaming(false);
+        }
       }
     }
 
@@ -470,6 +551,58 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, []);
 
+  useEffect(() => {
+    if (!isDragging || window.parent === window) return;
+
+    const sendDragMove = (event: PointerEvent) => {
+      window.parent.postMessage({
+        type: "翻你:drag-move",
+        screenX: event.screenX,
+        screenY: event.screenY,
+      }, "*");
+    };
+    const endDragging = () => {
+      window.parent.postMessage({ type: "翻你:drag-end" }, "*");
+      setIsDragging(false);
+    };
+
+    window.addEventListener("pointermove", sendDragMove);
+    window.addEventListener("pointerup", endDragging);
+    window.addEventListener("pointercancel", endDragging);
+    return () => {
+      window.removeEventListener("pointermove", sendDragMove);
+      window.removeEventListener("pointerup", endDragging);
+      window.removeEventListener("pointercancel", endDragging);
+    };
+  }, [isDragging]);
+
+  useEffect(() => () => {
+    if (copyFeedbackTimer.current !== null) {
+      window.clearTimeout(copyFeedbackTimer.current);
+    }
+  }, []);
+
+  async function copyTranslation() {
+    try {
+      await navigator.clipboard.writeText(translation);
+      setCopyFeedback("success");
+    } catch {
+      setCopyFeedback("error");
+    }
+    if (copyFeedbackTimer.current !== null) {
+      window.clearTimeout(copyFeedbackTimer.current);
+    }
+    copyFeedbackTimer.current = window.setTimeout(() => setCopyFeedback("idle"), 1600);
+  }
+
+  function togglePinned() {
+    const nextPinned = !isPinned;
+    setIsPinned(nextPinned);
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "翻你:set-pinned", pinned: nextPinned }, "*");
+    }
+  }
+
   const totalTokens = tokenUsage
     ? tokenUsage.total_tokens ??
       (typeof tokenUsage.prompt_tokens === "number" || typeof tokenUsage.completion_tokens === "number"
@@ -481,16 +614,41 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
     <main className="h-dvh overflow-hidden bg-background">
       <Card className="relative flex h-full flex-col overflow-hidden shadow-lg">
         {window.parent !== window && (
-          <Button
-            aria-label="关闭"
-            className="absolute end-2 top-2 z-10 h-7 min-w-7 w-7 p-0"
-            isIconOnly
-            size="sm"
-            variant="tertiary"
-            onPress={() => window.parent.postMessage({ type: "翻你:close-popup" }, "*")}
+          <div
+            className={`absolute inset-x-0 top-0 z-10 flex h-10 items-start justify-end gap-1 px-2 pt-2 ${isPinned ? "cursor-grab" : ""} ${isDragging ? "cursor-grabbing" : ""}`}
+            onPointerDown={(event) => {
+              if (!isPinned || (event.target instanceof Element && event.target.closest("button"))) return;
+              event.preventDefault();
+              setIsDragging(true);
+              window.parent.postMessage({
+                type: "翻你:drag-start",
+                screenX: event.screenX,
+                screenY: event.screenY,
+              }, "*");
+            }}
           >
-            <X size={14} />
-          </Button>
+            <Button
+              aria-label={isPinned ? "取消固定弹窗" : "固定弹窗"}
+              aria-pressed={isPinned}
+              className="h-7 min-h-7 min-w-7 w-7 p-0"
+              isIconOnly
+              size="sm"
+              variant={isPinned ? "primary" : "tertiary"}
+              onPress={togglePinned}
+            >
+              {isPinned ? <PinOff size={14} /> : <Pin size={14} />}
+            </Button>
+            <Button
+              aria-label="关闭"
+              className="h-7 min-h-7 min-w-7 w-7 p-0"
+              isIconOnly
+              size="sm"
+              variant="tertiary"
+              onPress={() => window.parent.postMessage({ type: "翻你:close-popup" }, "*")}
+            >
+              <X size={14} />
+            </Button>
+          </div>
         )}
 
         <Card.Content className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden pt-1">
@@ -501,25 +659,46 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
             </ScrollShadow>
           </section>
 
-          <section className="flex min-h-0 flex-[3] flex-col gap-2">
+          <section className="flex min-h-0 flex-[4] flex-col gap-2">
             <Card.Title className="shrink-0 text-xs text-muted">译文</Card.Title>
             <ScrollShadow className="min-h-0 flex-1 break-words whitespace-pre-wrap text-base font-medium leading-6">
-              {isTranslating ? (
-                <span className="inline-flex items-center gap-2 text-muted"><Spinner size="sm" /> 翻译中</span>
-              ) : error ? (
+              {error ? (
                 <span className="text-danger" role="alert">{error}</span>
+              ) : isWaitingForFirstChunk ? (
+                <span className="inline-flex items-center gap-2 text-muted"><Spinner size="sm" /> 翻译中</span>
               ) : (
-                translation
+                <>
+                  {translation}
+                  {isStreaming && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-0.5 inline-block h-[1em] translate-y-[0.15em] animate-pulse border-s-2 border-current"
+                    />
+                  )}
+                </>
               )}
             </ScrollShadow>
           </section>
         </Card.Content>
-        {showTokenUsage && (totalTokens !== null || usedModel) && (
-          <Card.Footer className="shrink-0 justify-end py-1">
-            <span className="text-xs text-muted">
-              {usedModel && <>模型：{usedModel}{totalTokens !== null ? " · " : ""}</>}
-              {totalTokens !== null && <>Token 消耗：{totalTokens}</>}
-            </span>
+        {translation && (
+          <Card.Footer className="flex shrink-0 items-center justify-between py-1">
+            {showTokenUsage && (totalTokens !== null || usedModel) ? (
+              <span className="text-xs text-muted">
+                {usedModel && <>模型：{usedModel}{totalTokens !== null ? " · " : ""}</>}
+                {totalTokens !== null && <>Token 消耗：{totalTokens}</>}
+              </span>
+            ) : <span />}
+            <Button
+              aria-label={copyFeedback === "success" ? "已复制" : copyFeedback === "error" ? "复制失败" : "复制"}
+              className={`h-6 min-h-6 min-w-6 w-6 p-0 ${copyFeedback === "success" ? "bg-success/10 text-success" : copyFeedback === "error" ? "text-danger" : ""}`}
+              isDisabled={!translation || isStreaming}
+              isIconOnly
+              size="sm"
+              variant="tertiary"
+              onPress={() => void copyTranslation()}
+            >
+              {copyFeedback === "success" ? <Check size={12} /> : <Copy size={12} />}
+            </Button>
           </Card.Footer>
         )}
       </Card>
