@@ -1,5 +1,9 @@
 # 翻你 / Fan Ni
 
+<p align="center">
+  <img src="./icon.png" alt="Fan Ni logo" width="128" />
+</p>
+
 [中文说明](#中文说明) · [English](#english)
 
 ---
@@ -31,6 +35,21 @@
 - 让用户自行管理 DeepSeek API Key 和翻译提示词。
 - 在本地浏览器中保存配置，不建立独立的翻你后端服务。
 - 开源后供用户检查、构建和二次开发。
+
+### 参与贡献
+
+欢迎所有人通过 GitHub Pull Request（PR）提交问题修复、功能改进或文档更新。请先 fork 仓库，在自己的分支上完成修改，再向 `main` 分支发起 PR；请勿直接向 `main` 推送代码。PR 会自动运行构建检查；只有维护者审核并合并后才会发布 Release。
+
+PR 请简要说明变更内容和原因，并注明相关测试。`.github/CODEOWNERS` 将 `@leehaipei` 设为唯一代码所有者；启用下方规则后，其他贡献者的 PR 必须经过你的 Code Owner 审批，其他人的普通审批不能替代。
+
+GitHub 不允许 PR 作者批准自己的 PR。因此，你自己的 PR 不能由你自己点“Approve”；如要自行合并，可在 Ruleset 中允许仓库管理员仅对 PR 绕过审查要求。此例外不允许直接推送 `main`，但管理员也能绕过其他 PR 的审批要求，所以其他贡献者的 PR 应由你正常审核批准后再合并。
+
+仓库的 `main` 目前尚未启用保护规则；需要仓库所有者在 GitHub **Settings → Rules → Rulesets** 中创建并启用目标为 `main` 的规则集：
+
+1. 将规则集状态设为 **Active**，目标分支设为 `main`。
+2. 启用 **Require a pull request before merging**、至少一个审批，以及 **Require review from Code Owners**。
+3. 将 **Build extension** 设为必须通过的状态检查。
+4. 如需自行合并自己的 PR，将 **Repository administrators** 加入 bypass list，并选择 **For pull requests only**。不要使用可绕过规则直接推送的模式。
 
 ### 安全与隐私
 
@@ -79,6 +98,19 @@ Chrome 加载“已解压的扩展程序”后，浏览器会依赖原解压目�
 9. 建议将翻你固定到 Chrome 工具栏，以便快速打开配置页。
 
 > 注意：应选择压缩包解压后生成的 `dist` 文件夹，不要只选择压缩包本身，也不要在加载后删除或移动整个解压目录。
+
+#### 从 GitHub Releases 下载
+
+每个指向 `main` 的 PR 都会自动运行构建检查。PR 合并到 `main` 后，GitHub Actions 会再次构建扩展、自动生成版本标签，并在 GitHub Release 中附上对应的压缩包；无需手动创建 `v*` 标签。版本号使用 `v0.1.<Actions 运行编号>` 格式，例如 `v0.1.12`。用户可在仓库的 **Releases** 页面下载，无需自行安装 Node.js 或运行构建命令。
+
+发布流程：
+
+1. 从其他分支向 `main` 创建 PR。
+2. 等待 PR 的 **Build extension** 检查通过，并由你审核批准；如果是你自己的 PR，GitHub 不允许自我批准，可按上述管理员 PR-only bypass 规则自行合并。
+3. 合并 PR 后，**Publish release** 工作会自动生成版本并创建 Release。
+4. 在 GitHub 仓库 **Releases** 页面，从 **Assets** 下载 `fan-ni-v0.1.<运行编号>.zip`。
+
+压缩包内包含 `dist/` 文件夹。用户解压后，在 Chrome 的“加载已解压的扩展程序”窗口中选择解压目录里的 `dist` 文件夹。解压目录必须保留在原位置，不能删除或移动。
 
 #### 配置 API Key
 
@@ -210,6 +242,21 @@ Translation is powered by a DeepSeek API Key configured by the user. Chinese and
 - Keep settings in the browser without maintaining a separate Fan Ni backend.
 - Provide source code that can be reviewed, built, and extended after open-source publication.
 
+### Contributing
+
+Contributions are welcome! Anyone can submit bug fixes, improvements, or documentation updates through a GitHub Pull Request (PR). Fork the repository, make your changes on a separate branch, and open a PR targeting `main`; please do not push directly to `main`. A build check runs automatically for every PR; a Release is created only after a maintainer merges the PR into `main`.
+
+Please describe what changed and why, and include relevant test results. `.github/CODEOWNERS` lists `@leehaipei` as the sole code owner. Once the rules below are enabled, other contributors' PRs require your Code Owner approval; other approvals alone do not satisfy this requirement.
+
+GitHub does not allow PR authors to approve their own PRs. You cannot click “Approve” on your own PR. To merge your own PR, the repository ruleset can allow repository administrators to bypass review requirements for PRs only. This does not allow direct pushes to `main`, but an administrator can also bypass reviews on other PRs; review and approve other contributors' PRs normally before merging them.
+
+`main` does not currently have protection rules enabled. The repository owner needs to create and activate a ruleset targeting `main` under GitHub **Settings → Rules → Rulesets**:
+
+1. Set the ruleset to **Active** and target the `main` branch.
+2. Enable **Require a pull request before merging**, at least one approval, and **Require review from Code Owners**.
+3. Require the **Build extension** status check to pass.
+4. To merge your own PR, add **Repository administrators** to the bypass list with **For pull requests only**. Do not use a bypass mode that allows direct pushes.
+
 ### Security and Privacy
 
 - Fan Ni does not collect, upload, or retain browsing history, translation history, or personal information.
@@ -251,6 +298,19 @@ Recommendations:
 9. Optionally pin Fan Ni to the Chrome toolbar for quick access to settings.
 
 > Select the `dist` folder, not the archive file itself. After loading, keep the complete extracted directory intact and unchanged.
+
+#### Download from GitHub Releases
+
+Every PR targeting `main` automatically runs the build check. After a PR is merged into `main`, GitHub Actions builds the extension again, creates a version tag automatically, and attaches the package to a GitHub Release. No one needs to create a `v*` tag manually. Versions use `v0.1.<Actions run number>`, for example `v0.1.12`. Users can download the package from the repository's **Releases** page without installing Node.js or building the project themselves.
+
+Release flow:
+
+1. Open a PR from a separate branch to `main`.
+2. Wait for **Build extension** to pass and for you to review and approve the PR. GitHub does not allow you to approve your own PR; use the administrator PR-only bypass described above if you need to merge your own PR.
+3. After the PR is merged, the **Publish release** job automatically creates the version and release.
+4. Download `fan-ni-v0.1.<run number>.zip` from the release's **Assets**.
+
+The archive contains a `dist/` folder. After extraction, select that `dist` folder in Chrome's “Load unpacked” dialog. Keep the extracted directory at its original location; do not delete or move it.
 
 #### Configure the API Key
 

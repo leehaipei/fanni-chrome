@@ -1,3 +1,3 @@
 # Fan Ni
 
-For the complete English documentation, see [README.md](./README.md#english), including project overview, technology stack, security and privacy, detailed installation, local development, and troubleshooting.
+Contributions are welcome via fork and Pull Request (PR); the repository owner reviews other contributors' PRs. GitHub does not allow authors to approve their own PRs. See [README.md](./README.md#english) for the full review policy and automatic release details.
