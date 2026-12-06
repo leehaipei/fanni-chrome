@@ -101,7 +101,7 @@ Chrome 加载“已解压的扩展程序”后，浏览器会依赖原解压目�
 
 #### 从 GitHub Releases 下载
 
-每个指向 `main` 的 PR 都会自动运行构建检查。PR 合并到 `main` 后，GitHub Actions 会再次构建扩展、自动生成版本标签，并在 GitHub Release 中附上对应的压缩包；无需手动创建 `v*` 标签。版本号使用 `v0.1.<Actions 运行编号>` 格式，例如 `v0.1.12`。用户可在仓库的 **Releases** 页面下载，无需自行安装 Node.js 或运行构建命令。
+工作流首次合并到 `main` 后，每个指向 `main` 的 PR 都会自动运行构建检查。首次引入工作流的 PR 尚不能由这个新工作流运行检查，请先本地运行 `npm run build` 并审核后再合并。后续 PR 合并到 `main` 后，GitHub Actions 会再次构建扩展、自动生成版本标签，并在 GitHub Release 中附上对应的压缩包；无需手动创建 `v*` 标签。版本号使用 `v0.1.<Actions 运行编号>` 格式，例如 `v0.1.12`。用户可在仓库的 **Releases** 页面下载，无需自行安装 Node.js 或运行构建命令。
 
 发布流程：
 
@@ -301,7 +301,7 @@ Recommendations:
 
 #### Download from GitHub Releases
 
-Every PR targeting `main` automatically runs the build check. After a PR is merged into `main`, GitHub Actions builds the extension again, creates a version tag automatically, and attaches the package to a GitHub Release. No one needs to create a `v*` tag manually. Versions use `v0.1.<Actions run number>`, for example `v0.1.12`. Users can download the package from the repository's **Releases** page without installing Node.js or building the project themselves.
+After this workflow has been merged into `main`, every PR targeting `main` automatically runs the build check. The initial PR that adds the workflow cannot be checked by that new workflow; run `npm run build` locally and review it before merging. Afterward, merging a PR into `main` makes GitHub Actions build the extension again, create a version tag automatically, and attach the package to a GitHub Release. No one needs to create a `v*` tag manually. Versions use `v0.1.<Actions run number>`, for example `v0.1.12`. Users can download the package from the repository's **Releases** page without installing Node.js or building the project themselves.
 
 Release flow:
 
