@@ -35,7 +35,7 @@
 
 ### 贡献与发布
 
-欢迎通过 fork 和 Pull Request（PR）贡献代码或文档。请从其他分支向 `main` 发起 PR，不要直接推送到 `main`。PR 合并后，GitHub Actions 会自动构建并在 **Releases** 发布压缩包，无需手动创建版本标签。
+欢迎通过 fork 和 Pull Request（PR）贡献代码或文档。请从其他分支向 `main` 发起 PR，不要直接推送到 `main`。要发布新版本，请在 PR 中将 `public/manifest.json` 的 `version` 改为目标版本（例如 `0.1.5`）；版本必须高于最新 Release。PR 合并后，GitHub Actions 会使用该版本号创建 Release 并发布压缩包。未修改版本号时只构建，不发布新版本。
 
 ### 本地构建
 
@@ -75,7 +75,7 @@ npm run build
 
 ### Contributing and Releases
 
-Contributions are welcome via fork and Pull Request (PR). Open a PR from a separate branch to `main`; do not push directly to `main`. Merging a PR automatically builds the extension and publishes an archive under **Releases**—no manual version tag is required.
+Contributions are welcome via fork and Pull Request (PR). Open a PR from a separate branch to `main`; do not push directly to `main`. To publish a release, set `version` in `public/manifest.json` to the desired version in the PR (for example, `0.1.5`). It must be higher than the latest release. After the PR is merged, GitHub Actions uses that exact version for the GitHub Release and archive. If the version is unchanged, the extension is built but no release is published.
 
 ### Build Locally
 
