@@ -40,7 +40,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       dialog.setAttribute("aria-label", "翻你划词翻译");
       dialog.setAttribute("style", [
         "width:min(440px,calc(100vw - 32px))",
-        "height:min(340px,calc(100vh - 32px))",
+        "height:min(380px,calc(100vh - 32px))",
         "max-width:100%",
         "overflow:hidden",
         "border-radius:20px",
@@ -51,24 +51,81 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
       const frame = document.createElement("iframe");
       frame.title = "翻你划词翻译";
+      frame.allow = "clipboard-write";
       frame.setAttribute("style", "display:block;width:100%;height:100%;border:0;background:transparent");
       const pageUrl = new URL(extensionPageUrl);
       pageUrl.searchParams.set("text", text);
       pageUrl.searchParams.set("popup", "1");
       frame.src = pageUrl.toString();
 
-      const onMessage = (event) => {
-        if (event.source === frame.contentWindow && event.data?.type === "翻你:close-popup") {
-          close();
+      let isPinned = false;
+      let isDragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let dragStartLeft = 0;
+      let dragStartTop = 0;
+
+      const moveDialog = (screenX, screenY) => {
+        const bounds = dialog.getBoundingClientRect();
+        const maxLeft = Math.max(0, window.innerWidth - bounds.width);
+        const maxTop = Math.max(0, window.innerHeight - bounds.height);
+        dialog.style.left = `${Math.min(Math.max(0, dragStartLeft + screenX - dragStartX), maxLeft)}px`;
+        dialog.style.top = `${Math.min(Math.max(0, dragStartTop + screenY - dragStartY), maxTop)}px`;
+      };
+      const onDragMove = (event) => {
+        if (isDragging && isPinned) moveDialog(event.screenX, event.screenY);
+      };
+      const stopDragging = () => {
+        isDragging = false;
+        document.removeEventListener("pointermove", onDragMove, true);
+        document.removeEventListener("pointerup", stopDragging, true);
+        document.removeEventListener("pointercancel", stopDragging, true);
+      };
+      const setPinned = (pinned) => {
+        isPinned = pinned;
+        if (isPinned) {
+          const bounds = dialog.getBoundingClientRect();
+          overlay.style.display = "block";
+          dialog.style.position = "fixed";
+          dialog.style.left = `${bounds.left}px`;
+          dialog.style.top = `${bounds.top}px`;
+        } else {
+          stopDragging();
         }
+      };
+      const onMessage = (event) => {
+        if (event.source !== frame.contentWindow) return;
+        if (event.data?.type === "翻你:close-popup") close();
+        if (event.data?.type === "翻你:set-pinned" && typeof event.data.pinned === "boolean") {
+          setPinned(event.data.pinned);
+        }
+        if (event.data?.type === "翻你:drag-start" && isPinned) {
+          const { screenX, screenY } = event.data;
+          if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return;
+          const bounds = dialog.getBoundingClientRect();
+          dragStartX = screenX;
+          dragStartY = screenY;
+          dragStartLeft = bounds.left;
+          dragStartTop = bounds.top;
+          isDragging = true;
+          document.addEventListener("pointermove", onDragMove, true);
+          document.addEventListener("pointerup", stopDragging, true);
+          document.addEventListener("pointercancel", stopDragging, true);
+        }
+        if (event.data?.type === "翻你:drag-move" && isDragging && isPinned) {
+          const { screenX, screenY } = event.data;
+          if (Number.isFinite(screenX) && Number.isFinite(screenY)) moveDialog(screenX, screenY);
+        }
+        if (event.data?.type === "翻你:drag-end") stopDragging();
       };
       const onEscape = (event) => {
         if (event.key === "Escape") close();
       };
       const onPointerDown = (event) => {
-        if (!dialog.contains(event.target)) close();
+        if (!isPinned && !dialog.contains(event.target)) close();
       };
       const close = () => {
+        stopDragging();
         overlay.removeEventListener("翻你:close", close);
         window.removeEventListener("message", onMessage);
         document.removeEventListener("keydown", onEscape, true);

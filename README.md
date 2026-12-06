@@ -31,7 +31,7 @@
 2. 打开 Chrome 的 `chrome://extensions`，启用“开发者模式”，点击“加载已解压的扩展程序”，选择解压后得到的 `dist` 文件夹。
 3. **解压目录必须保留在原位置；不要删除、移动或重命名。** Chrome 需要从该目录加载扩展文件。
 4. 点击工具栏中的翻你图标并填写 DeepSeek API Key。首次填写后点击“刷新模型列表”；之后每次打开设置页都会自动刷新。选择模型并保存，默认模型为 `deepseek-flash`。
-5. 在网页选中文字，右键选择“使用翻你翻译所选内容”。开启 Token 显示后，结果中会同时显示实际使用的模型和 Token 用量。
+5. 在网页选中文字，右键选择“使用翻你翻译所选内容”。首段译文到达前显示“翻译中”；之后译文逐步显示并带有光标，输出完成后光标消失。可固定并拖动弹窗、从底栏复制译文；开启 Token 显示后会显示模型和用量。
 
 ### 贡献与发布
 
@@ -71,7 +71,7 @@ npm run build
 2. Open `chrome://extensions` in Chrome, enable **Developer mode**, click **Load unpacked**, and select the extracted `dist` folder.
 3. **Keep the extracted directory in its original location. Do not delete, move, or rename it.** Chrome loads the extension files from that directory.
 4. Click the Fan Ni toolbar icon and enter your DeepSeek API Key. Click “刷新模型列表” the first time; afterward, the list refreshes whenever settings open. Choose a model and save. The default is `deepseek-flash`.
-5. Select text on a webpage and choose “使用翻你翻译所选内容” from the context menu. When token display is enabled, the result also shows the model used and token usage.
+5. Select text on a webpage and choose “使用翻你翻译所选内容” from the context menu. A loading indicator appears until the first text arrives; the translation then streams with a cursor that disappears when output is complete. Pin and drag the popup or copy the translation from the footer; enable token display to see the model and usage.
 
 ### Contributing and Releases
 
