@@ -1,4 +1,4 @@
-import { Button, Card, Input, ScrollShadow, Spinner, Switch, TextArea, Toast, toast } from "@heroui/react";
+import { Button, Card, Input, Label, ListBox, ScrollShadow, Select, Spinner, Switch, TextArea, Toast, toast } from "@heroui/react";
 import { ExternalLink, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -10,20 +10,37 @@ type TokenUsage = {
 
 type DeepSeekResponse = {
   choices?: Array<{ message?: { content?: string | null } }>;
+  model?: string;
   usage?: TokenUsage | null;
+  error?: { message?: string };
+};
+
+type DeepSeekModel = {
+  id: string;
+  name?: string;
+  input_modalities?: string[];
+  output_modalities?: string[];
+};
+
+type DeepSeekModelsResponse = {
+  data?: DeepSeekModel[];
   error?: { message?: string };
 };
 
 type TranslationResult = {
   text: string;
+  model: string;
   usage: TokenUsage | null;
 };
 
 type UserSettings = {
   apiKey: string;
+  model: string;
   translationPrompt: string;
   showTokenUsage: boolean;
 };
+
+const DEFAULT_MODEL = "deepseek-flash";
 
 const TRANSLATION_SYSTEM_PROMPT = `You are a professional native translator specializing in Simplified Chinese and English. Identify the source language and translate each source item accurately and fluently into the other language. Translate Chinese into English and English into Simplified Chinese. For mixed Chinese-English text, use the primary language to determine the direction.
 
@@ -46,11 +63,15 @@ async function loadUserSettings(): Promise<UserSettings> {
   if (isChromeExtension()) {
     const saved = await chrome.storage.local.get([
       "deepseekApiKey",
+      "deepseekModel",
       "translationPrompt",
       "showTokenUsage",
     ]);
     return {
       apiKey: typeof saved.deepseekApiKey === "string" ? saved.deepseekApiKey : "",
+      model: typeof saved.deepseekModel === "string" && saved.deepseekModel
+        ? saved.deepseekModel
+        : DEFAULT_MODEL,
       translationPrompt: typeof saved.translationPrompt === "string" ? saved.translationPrompt : "",
       showTokenUsage: typeof saved.showTokenUsage === "boolean" ? saved.showTokenUsage : true,
     };
@@ -58,6 +79,7 @@ async function loadUserSettings(): Promise<UserSettings> {
   const savedTokenSetting = localStorage.getItem("showTokenUsage");
   return {
     apiKey: localStorage.getItem("deepseekApiKey") ?? "",
+    model: localStorage.getItem("deepseekModel") || DEFAULT_MODEL,
     translationPrompt: localStorage.getItem("translationPrompt") ?? "",
     showTokenUsage: savedTokenSetting === null ? true : savedTokenSetting === "true",
   };
@@ -67,19 +89,46 @@ async function storeUserSettings(settings: UserSettings): Promise<void> {
   if (isChromeExtension()) {
     await chrome.storage.local.set({
       deepseekApiKey: settings.apiKey,
+      deepseekModel: settings.model,
       translationPrompt: settings.translationPrompt,
       showTokenUsage: settings.showTokenUsage,
     });
     return;
   }
   localStorage.setItem("deepseekApiKey", settings.apiKey);
+  localStorage.setItem("deepseekModel", settings.model);
   localStorage.setItem("translationPrompt", settings.translationPrompt);
   localStorage.setItem("showTokenUsage", String(settings.showTokenUsage));
+}
+
+async function fetchDeepSeekModels(apiKey: string): Promise<DeepSeekModel[]> {
+  const endpoint = isChromeExtension() ? "https://api.deepseek.com/models" : "/api/deepseek/models";
+  const response = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  const payload = (await response.json()) as DeepSeekModelsResponse;
+  if (!response.ok) {
+    throw new Error(payload.error?.message || `获取模型列表失败（HTTP ${response.status}）`);
+  }
+  if (payload.error?.message) {
+    throw new Error(payload.error.message);
+  }
+
+  const models = payload.data?.filter((model) =>
+    typeof model.id === "string" &&
+    (!model.input_modalities || model.input_modalities.includes("text")) &&
+    (!model.output_modalities || model.output_modalities.includes("text"))
+  ) ?? [];
+  if (models.length === 0) {
+    throw new Error("DeepSeek 未返回可用于文本翻译的模型。");
+  }
+  return models;
 }
 
 async function translateWithDeepSeek(
   text: string,
   apiKey: string,
+  model: string,
   translationPrompt: string,
   signal: AbortSignal,
 ): Promise<TranslationResult> {
@@ -94,7 +143,7 @@ async function translateWithDeepSeek(
     },
     signal,
     body: JSON.stringify({
-      model: "deepseek-chat",
+      model,
       messages: [
         { role: "system", content: translationPrompt },
         { role: "user", content: text },
@@ -114,7 +163,7 @@ async function translateWithDeepSeek(
   if (!translatedText?.trim()) {
     throw new Error("DeepSeek 未返回翻译内容，请稍后重试。");
   }
-  return { text: translatedText, usage: payload.usage ?? null };
+  return { text: translatedText, model: payload.model || model, usage: payload.usage ?? null };
 }
 
 function App() {
@@ -127,16 +176,21 @@ function App() {
 
 function SettingsPage() {
   const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState(DEFAULT_MODEL);
+  const [availableModels, setAvailableModels] = useState<DeepSeekModel[]>([]);
   const [translationPrompt, setTranslationPrompt] = useState(TRANSLATION_SYSTEM_PROMPT);
   const [showTokenUsage, setShowTokenUsage] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+  const [modelError, setModelError] = useState("");
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
 
   useEffect(() => {
     void loadUserSettings()
       .then((settings) => {
         setApiKey(settings.apiKey);
+        setModel(settings.model);
         setTranslationPrompt(settings.translationPrompt.trim() || TRANSLATION_SYSTEM_PROMPT);
         setShowTokenUsage(settings.showTokenUsage);
       })
@@ -146,6 +200,34 @@ function SettingsPage() {
       .finally(() => setIsLoading(false));
   }, []);
 
+  async function refreshModels() {
+    const normalizedKey = apiKey.trim();
+    setModelError("");
+    if (!normalizedKey) {
+      setModelError("请先填写 DeepSeek API Key，再获取模型列表。");
+      return;
+    }
+
+    setIsLoadingModels(true);
+    try {
+      const models = await fetchDeepSeekModels(normalizedKey);
+      setAvailableModels(models);
+      if (!models.some((availableModel) => availableModel.id === model)) {
+        setModelError("当前已保存的模型不在最新列表中；请重新选择可用模型并保存。");
+      }
+    } catch (reason) {
+      setModelError(reason instanceof Error ? reason.message : "获取模型列表失败。");
+    } finally {
+      setIsLoadingModels(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isLoading && apiKey.trim()) {
+      void refreshModels();
+    }
+  }, [isLoading]);
+
   async function saveSettings() {
     setIsSaving(true);
     setError("");
@@ -154,6 +236,7 @@ function SettingsPage() {
       const normalizedPrompt = translationPrompt.trim() || TRANSLATION_SYSTEM_PROMPT;
       await storeUserSettings({
         apiKey: normalizedKey,
+        model,
         translationPrompt: normalizedPrompt,
         showTokenUsage,
       });
@@ -195,15 +278,79 @@ function SettingsPage() {
                 id="api-key"
                 aria-label="DeepSeek API Key"
                 autoComplete="off"
-                disabled={isLoading}
+                disabled={isLoading || isLoadingModels}
                 placeholder="sk-..."
                 type="password"
                 value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
+                onChange={(event) => {
+                  setApiKey(event.target.value);
+                  setAvailableModels([]);
+                  setModelError("");
+                }}
               />
               <a className="inline-flex items-center gap-1 text-sm text-link" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">
                 获取 API Key <ExternalLink size={13} />
               </a>
+            </div>
+
+            <div className="grid gap-2">
+              <Select
+                className="w-full"
+                fullWidth
+                isDisabled={isLoading || isLoadingModels || availableModels.length === 0}
+                value={model}
+                onChange={(value) => {
+                  if (typeof value === "string") {
+                    setModel(value);
+                    setModelError("");
+                  }
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-sm font-medium">DeepSeek 模型</Label>
+                  <Button
+                    isDisabled={isLoading || isLoadingModels || !apiKey.trim()}
+                    isPending={isLoadingModels}
+                    size="sm"
+                    variant="tertiary"
+                    onPress={() => void refreshModels()}
+                  >
+                    刷新模型列表
+                  </Button>
+                </div>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    {!availableModels.some((availableModel) => availableModel.id === model) && (
+                      <ListBox.Item id={model} textValue={`${model}（当前已保存）`}>
+                        {model}（当前已保存）
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    )}
+                    {availableModels.map((availableModel) => (
+                      <ListBox.Item
+                        key={availableModel.id}
+                        id={availableModel.id}
+                        textValue={availableModel.name || availableModel.id}
+                      >
+                        {availableModel.name
+                          ? `${availableModel.name} (${availableModel.id})`
+                          : availableModel.id}
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    ))}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+              <p className="text-xs text-muted">
+                {isLoadingModels
+                  ? "正在获取可用模型…"
+                  : "有已保存的 API Key 时，每次打开设置页都会自动刷新模型列表。"}
+              </p>
+              {modelError && <p className="text-sm text-danger" role="alert">{modelError}</p>}
             </div>
 
             <div className="grid gap-2">
@@ -248,7 +395,7 @@ function SettingsPage() {
           <Card.Footer className="flex flex-col items-stretch gap-3">
             <Button
               fullWidth
-              isDisabled={isLoading || isSaving}
+              isDisabled={isLoading || isSaving || isLoadingModels}
               isPending={isSaving}
               variant="primary"
               onPress={() => void saveSettings()}
@@ -270,6 +417,7 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
   const [isTranslating, setIsTranslating] = useState(true);
   const [showTokenUsage, setShowTokenUsage] = useState(true);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage | null>(null);
+  const [usedModel, setUsedModel] = useState("");
   useEffect(() => {
     let active = true;
     const abortController = new AbortController();
@@ -286,11 +434,13 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
         const result = await translateWithDeepSeek(
           selectedText,
           settings.apiKey,
+          settings.model,
           prompt,
           abortController.signal,
         );
         if (active) {
           setTranslation(result.text);
+          setUsedModel(result.model);
           setTokenUsage(result.usage);
         }
       } catch (reason) {
@@ -364,9 +514,12 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
             </ScrollShadow>
           </section>
         </Card.Content>
-        {showTokenUsage && totalTokens !== null && (
+        {showTokenUsage && (totalTokens !== null || usedModel) && (
           <Card.Footer className="shrink-0 justify-end py-1">
-            <span className="text-xs text-muted">Token 消耗：{totalTokens}</span>
+            <span className="text-xs text-muted">
+              {usedModel && <>模型：{usedModel}{totalTokens !== null ? " · " : ""}</>}
+              {totalTokens !== null && <>Token 消耗：{totalTokens}</>}
+            </span>
           </Card.Footer>
         )}
       </Card>
