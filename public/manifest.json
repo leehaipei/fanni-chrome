@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "翻你",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "翻你划词翻译：选中文字即可在当前页面查看译文。",
   "permissions": ["contextMenus", "storage", "activeTab", "scripting", "clipboardWrite"],
   "host_permissions": ["https://api.deepseek.com/*"],

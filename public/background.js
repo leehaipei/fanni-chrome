@@ -72,8 +72,16 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         dialog.style.left = `${Math.min(Math.max(0, dragStartLeft + screenX - dragStartX), maxLeft)}px`;
         dialog.style.top = `${Math.min(Math.max(0, dragStartTop + screenY - dragStartY), maxTop)}px`;
       };
+      const positionDialog = () => {
+        const bounds = dialog.getBoundingClientRect();
+        overlay.style.display = "block";
+        dialog.style.position = "fixed";
+        dialog.style.left = `${bounds.left}px`;
+        dialog.style.top = `${bounds.top}px`;
+        return bounds;
+      };
       const onDragMove = (event) => {
-        if (isDragging && isPinned) moveDialog(event.screenX, event.screenY);
+        if (isDragging) moveDialog(event.screenX, event.screenY);
       };
       const stopDragging = () => {
         isDragging = false;
@@ -84,11 +92,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       const setPinned = (pinned) => {
         isPinned = pinned;
         if (isPinned) {
-          const bounds = dialog.getBoundingClientRect();
-          overlay.style.display = "block";
-          dialog.style.position = "fixed";
-          dialog.style.left = `${bounds.left}px`;
-          dialog.style.top = `${bounds.top}px`;
+          positionDialog();
         } else {
           stopDragging();
         }
@@ -99,10 +103,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         if (event.data?.type === "翻你:set-pinned" && typeof event.data.pinned === "boolean") {
           setPinned(event.data.pinned);
         }
-        if (event.data?.type === "翻你:drag-start" && isPinned) {
+        if (event.data?.type === "翻你:drag-start") {
           const { screenX, screenY } = event.data;
           if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return;
-          const bounds = dialog.getBoundingClientRect();
+          const bounds = positionDialog();
           dragStartX = screenX;
           dragStartY = screenY;
           dragStartLeft = bounds.left;
@@ -112,7 +116,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
           document.addEventListener("pointerup", stopDragging, true);
           document.addEventListener("pointercancel", stopDragging, true);
         }
-        if (event.data?.type === "翻你:drag-move" && isDragging && isPinned) {
+        if (event.data?.type === "翻你:drag-move" && isDragging) {
           const { screenX, screenY } = event.data;
           if (Number.isFinite(screenX) && Number.isFinite(screenY)) moveDialog(screenX, screenY);
         }

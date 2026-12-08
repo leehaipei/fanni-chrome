@@ -615,9 +615,9 @@ function TranslationPopup({ selectedText }: { selectedText: string }) {
       <Card className="relative flex h-full flex-col overflow-hidden shadow-lg">
         {window.parent !== window && (
           <div
-            className={`absolute inset-x-0 top-0 z-10 flex h-10 items-start justify-end gap-1 px-2 pt-2 ${isPinned ? "cursor-grab" : ""} ${isDragging ? "cursor-grabbing" : ""}`}
+            className={`absolute inset-x-0 top-0 z-10 flex h-10 cursor-grab items-start justify-end gap-1 px-2 pt-2 ${isDragging ? "cursor-grabbing" : ""}`}
             onPointerDown={(event) => {
-              if (!isPinned || (event.target instanceof Element && event.target.closest("button"))) return;
+              if (event.target instanceof Element && event.target.closest("button")) return;
               event.preventDefault();
               setIsDragging(true);
               window.parent.postMessage({
